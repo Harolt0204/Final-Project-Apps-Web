@@ -43,7 +43,7 @@ class GradesBySchool(BaseModel):
 
 
 class Booking(BaseModel):
-    thesis_id: int
+    thesis_id: int | None  # None: a booking of another school (DEC-42)
     thesis_title: str
     start: dt.datetime
     end: dt.datetime

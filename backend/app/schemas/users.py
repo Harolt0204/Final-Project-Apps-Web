@@ -6,6 +6,7 @@ from typing import Annotated
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 
 from app.models import UserRole
+from app.schemas.catalog import SchoolOut
 
 # 12 characters minimum (OWASP ASVS); 72 is bcrypt's limit.
 PASSWORD_MIN, PASSWORD_MAX = 12, 72
@@ -36,6 +37,8 @@ class UserOut(BaseModel):
     display_name: str
     student_id: int | None
     professor_id: int | None
+    # Administrators of one school (DEC-42); null for general coordination.
+    school: SchoolOut | None = None
     is_active: bool
     last_login_at: dt.datetime | None
 
@@ -52,9 +55,13 @@ class UserCreate(BaseModel):
     role: UserRole
     student_id: int | None = None
     professor_id: int | None = None
+    # Administrators only: the school they will manage (DEC-42).
+    school_id: int | None = None
 
     @model_validator(mode="after")
     def check_link(self) -> "UserCreate":
+        if self.school_id is not None and self.role != UserRole.ADMIN:
+            raise ValueError("Only administrator accounts can be tied to a school")
         # Mirrors ck_users_link in the database, to answer 422 instead of a DB error.
         expected = {
             UserRole.STUDENT: (True, False),
