@@ -3,6 +3,9 @@ grade by school and defense-room availability, plus a status overview.
 
 Volumes are small (one university's theses), so the queries load the rows once and
 aggregate in Python, which keeps the code portable between MySQL and the SQLite tests.
+
+Every report takes an optional `school_id`: school administrators (DEC-42) get the
+figures of their own school; general coordination (None) gets the whole university.
 """
 
 import datetime as dt
@@ -37,6 +40,10 @@ def _two(value: Decimal) -> Decimal:
     return value.quantize(Decimal("0.01"), rounding=ROUND_HALF_UP)
 
 
+def _school_students(school_id: int):
+    return select(Student.student_id).where(Student.school_id == school_id)
+
+
 def _thesis_ids_in_period(db: Session, period_id: int | None) -> set[int] | None:
     if period_id is None:
         return None
@@ -49,14 +56,19 @@ def _thesis_ids_in_period(db: Session, period_id: int | None) -> set[int] | None
 # ------------------------------------------------------------------------- overview
 
 
-def overview(db: Session) -> dict:
-    statuses = Counter(db.scalars(select(Thesis.status)))
+def overview(db: Session, school_id: int | None = None) -> dict:
+    theses = select(Thesis.status)
     now = dt.datetime.now()
-    upcoming = db.scalars(
-        select(Defense.defense_id).where(
-            Defense.scheduled_at >= now, Defense.scheduled_at < now + dt.timedelta(days=30)
+    upcoming_query = select(Defense.defense_id).where(
+        Defense.scheduled_at >= now, Defense.scheduled_at < now + dt.timedelta(days=30)
+    )
+    if school_id is not None:
+        theses = theses.where(Thesis.student_id.in_(_school_students(school_id)))
+        upcoming_query = upcoming_query.join(Thesis).where(
+            Thesis.student_id.in_(_school_students(school_id))
         )
-    ).all()
+    statuses = Counter(db.scalars(theses))
+    upcoming = db.scalars(upcoming_query).all()
     return {
         "total_theses": sum(statuses.values()),
         "by_status": {s.value: statuses.get(s, 0) for s in ThesisStatus},
@@ -68,15 +80,21 @@ def overview(db: Session) -> dict:
 # ------------------------------------------------------------------- tutor workload
 
 
-def tutor_workload(db: Session, period_id: int | None = None) -> list[dict]:
+def tutor_workload(
+    db: Session, period_id: int | None = None, school_id: int | None = None
+) -> list[dict]:
     """Per professor: how many theses they tutor, co-tutor, preside or review.
-    "Active" excludes defended and rejected theses."""
+    "Active" excludes defended and rejected theses. For a school, only its professors
+    are listed (with all of their theses, which may belong to other schools)."""
     in_period = _thesis_ids_in_period(db, period_id)
-    professors = db.scalars(
+    professor_query = (
         select(Professor)
         .options(selectinload(Professor.school))
         .order_by(Professor.last_name, Professor.first_name)
-    ).all()
+    )
+    if school_id is not None:
+        professor_query = professor_query.where(Professor.school_id == school_id)
+    professors = db.scalars(professor_query).all()
     status_of = dict(db.execute(select(Thesis.thesis_id, Thesis.status)).all())
 
     def counted(thesis_id: int) -> bool:
@@ -96,7 +114,7 @@ def tutor_workload(db: Session, period_id: int | None = None) -> list[dict]:
         for p in professors
     }
     for a in db.scalars(select(TutorAssignment)):
-        if not counted(a.thesis_id):
+        if a.professor_id not in rows or not counted(a.thesis_id):
             continue
         row, closed = rows[a.professor_id], status_of[a.thesis_id] in CLOSED
         if a.role == TutorRole.TUTOR and status_of[a.thesis_id] == ThesisStatus.DEFENDED:
@@ -104,6 +122,8 @@ def tutor_workload(db: Session, period_id: int | None = None) -> list[dict]:
         if not closed:
             row["tutor_active" if a.role == TutorRole.TUTOR else "cotutor_active"] += 1
     for r in db.scalars(select(ReviewerAssignment)):
+        if r.professor_id not in rows:
+            continue
         if counted(r.thesis_id) and status_of[r.thesis_id] not in CLOSED:
             key = "president_active" if r.role == ReviewerRole.PRESIDENT else "committee_active"
             rows[r.professor_id][key] += 1
@@ -124,7 +144,10 @@ def tutor_workload(db: Session, period_id: int | None = None) -> list[dict]:
 
 
 def grades_by_school(
-    db: Session, date_from: dt.date | None = None, date_to: dt.date | None = None
+    db: Session,
+    date_from: dt.date | None = None,
+    date_to: dt.date | None = None,
+    school_id: int | None = None,
 ) -> dict:
     """Final defense grade per school of the student, for graded defenses."""
     query = (
@@ -134,6 +157,8 @@ def grades_by_school(
             selectinload(Defense.thesis).selectinload(Thesis.student).selectinload(Student.school)
         )
     )
+    if school_id is not None:
+        query = query.join(Thesis).where(Thesis.student_id.in_(_school_students(school_id)))
     if date_from:
         query = query.where(Defense.scheduled_at >= dt.datetime.combine(date_from, dt.time()))
     if date_to:
@@ -187,9 +212,22 @@ def _free_windows(day: dt.date, busy: list[tuple[dt.datetime, dt.datetime]]) -> 
     return windows
 
 
-def room_availability(db: Session, date_from: dt.date, days: int) -> dict:
+def _booking(defense: Defense, school_id: int | None) -> dict:
+    own = school_id is None or defense.thesis.student.school_id == school_id
+    return {
+        "thesis_id": defense.thesis_id if own else None,
+        "thesis_title": defense.thesis.title if own else "Booked by another school",
+        "start": defense.scheduled_at,
+        "end": defense.ends_at,
+    }
+
+
+def room_availability(
+    db: Session, date_from: dt.date, days: int, school_id: int | None = None
+) -> dict:
     """Per active room and day: bookings, free windows within the working day and
-    occupancy percentage."""
+    occupancy percentage. Rooms are shared by every school, so a school administrator
+    sees all bookings, but those of other schools without the thesis."""
     start = dt.datetime.combine(date_from, dt.time())
     end = start + dt.timedelta(days=days)
     rooms = db.scalars(
@@ -200,7 +238,7 @@ def room_availability(db: Session, date_from: dt.date, days: int) -> dict:
         .where(
             Defense.room_id.is_not(None), Defense.scheduled_at >= start, Defense.scheduled_at < end
         )
-        .options(selectinload(Defense.thesis))
+        .options(selectinload(Defense.thesis).selectinload(Thesis.student))
         .order_by(Defense.scheduled_at)
     ).all()
     by_room_day: dict[tuple[int, dt.date], list[Defense]] = defaultdict(list)
@@ -227,15 +265,7 @@ def room_availability(db: Session, date_from: dt.date, days: int) -> dict:
             room_days.append(
                 {
                     "day": day,
-                    "bookings": [
-                        {
-                            "thesis_id": d.thesis_id,
-                            "thesis_title": d.thesis.title,
-                            "start": d.scheduled_at,
-                            "end": d.ends_at,
-                        }
-                        for d in booked
-                    ],
+                    "bookings": [_booking(d, school_id) for d in booked],
                     "free": _free_windows(day, [(d.scheduled_at, d.ends_at) for d in booked]),
                     "occupancy": _two(Decimal(100 * busy_minutes) / working_minutes),
                 }

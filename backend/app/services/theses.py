@@ -19,6 +19,7 @@ from app.models import (
     UserRole,
 )
 from app.schemas.theses import ThesisCreate, ThesisUpdate
+from app.services.access import in_scope
 
 CLOSED_STATUSES = {ThesisStatus.DEFENDED, ThesisStatus.REJECTED}
 
@@ -59,7 +60,8 @@ def register_thesis(db: Session, user: User, data: ThesisCreate) -> Thesis:
         student_id = data.student_id
 
     student = db.get(Student, student_id)
-    if student is None:
+    # A school administrator registers theses only for students of their school (DEC-42).
+    if student is None or not in_scope(user, student):
         raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "Student not found")
     # Checked here for a clear message; UNIQUE(theses.student_id) is the real guarantee.
     if db.scalars(select(Thesis).where(Thesis.student_id == student_id)).first():
