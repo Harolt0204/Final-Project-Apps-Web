@@ -3,7 +3,7 @@
 import datetime as dt
 
 from fastapi import HTTPException, status
-from sqlalchemy import select
+from sqlalchemy import Select, select
 from sqlalchemy.orm import Session
 
 from app.models import (
@@ -46,6 +46,22 @@ def current_periods(db: Session, today: dt.date | None = None) -> list[AcademicP
     return list(db.scalars(query))
 
 
+def _school_professors(student: Student | None) -> Select[tuple[Professor]]:
+    if student is None or student.school_id is None:
+        raise _error(
+            status.HTTP_422_UNPROCESSABLE_CONTENT,
+            "Your student profile has no school assigned. Contact coordination.",
+        )
+    return select(Professor).where(Professor.school_id == student.school_id)
+
+
+def tutor_options(db: Session, student: Student | None) -> list[Professor]:
+    query = _school_professors(student).order_by(
+        Professor.last_name, Professor.first_name, Professor.professor_id
+    )
+    return list(db.scalars(query))
+
+
 def register_thesis(db: Session, user: User, data: ThesisCreate) -> Thesis:
     if user.role == UserRole.PROFESSOR:
         raise _error(status.HTTP_403_FORBIDDEN, "Professors cannot register theses")
@@ -57,15 +73,34 @@ def register_thesis(db: Session, user: User, data: ThesisCreate) -> Thesis:
     else:
         if data.student_id is None:
             raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "student_id is required")
+        if data.tutor_professor_id is not None:
+            raise _error(
+                status.HTTP_422_UNPROCESSABLE_CONTENT,
+                "Use the tutor assignment action when registering for a student",
+            )
         student_id = data.student_id
 
-    student = db.get(Student, student_id)
+    student = db.get(Student, student_id, with_for_update=True)
     # A school administrator registers theses only for students of their school (DEC-42).
     if student is None or not in_scope(user, student):
         raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "Student not found")
     # Checked here for a clear message; UNIQUE(theses.student_id) is the real guarantee.
     if db.scalars(select(Thesis).where(Thesis.student_id == student_id)).first():
         raise _error(status.HTTP_409_CONFLICT, "This student already has a registered thesis")
+
+    tutor = None
+    if user.role == UserRole.STUDENT:
+        if data.tutor_professor_id is None:
+            raise _error(status.HTTP_422_UNPROCESSABLE_CONTENT, "Select a main tutor")
+        tutor = db.scalars(
+            _school_professors(student)
+            .where(Professor.professor_id == data.tutor_professor_id)
+            .with_for_update()
+        ).first()
+        if tutor is None:
+            raise _error(
+                status.HTTP_422_UNPROCESSABLE_CONTENT, "Select a professor from your own school"
+            )
 
     periods = _load_periods(db, data.period_ids) if data.period_ids else current_periods(db)
     thesis = Thesis(
@@ -75,6 +110,8 @@ def register_thesis(db: Session, user: User, data: ThesisCreate) -> Thesis:
         periods=periods,
         status=ThesisStatus.PROPOSED,
     )
+    if tutor is not None:
+        thesis.tutors.append(TutorAssignment(role=TutorRole.TUTOR, professor=tutor))
     db.add(thesis)
     db.add(
         ThesisStatusHistory(

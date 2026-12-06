@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { Link, Navigate, useNavigate } from "react-router";
-import { api, type Period, type Student } from "../api";
+import { api, type Period, type Student, type TutorOption } from "../api";
 import { useAuth } from "../auth";
 
 /** Topic registration (FR-03). Students register their own thesis; admins choose the student. */
@@ -8,10 +8,14 @@ export default function RegisterThesisPage() {
   const { user } = useAuth();
   const navigate = useNavigate();
   const isAdmin = user?.role === "admin";
+  const isStudent = user?.role === "student";
 
   const [title, setTitle] = useState("");
   const [abstract, setAbstract] = useState("");
   const [studentId, setStudentId] = useState("");
+  const [tutorId, setTutorId] = useState("");
+  const [tutorOptions, setTutorOptions] = useState<TutorOption[] | null>(null);
+  const [tutorError, setTutorError] = useState<string | null>(null);
   const [periodIds, setPeriodIds] = useState<number[]>([]);
   const [students, setStudents] = useState<Student[]>([]);
   const [periods, setPeriods] = useState<Period[]>([]);
@@ -23,11 +27,14 @@ export default function RegisterThesisPage() {
     if (isAdmin) {
       api.people<Student>("students").then((all) => setStudents(all.filter((s) => !s.has_thesis)));
       api.periods().then(setPeriods);
-    } else {
+    } else if (isStudent) {
       // A student who already registered goes back to the home dashboard.
-      api.theses().then((t) => setExisting(t[0]?.thesis_id ?? null));
+      api.theses()
+        .then((theses) => setExisting(theses[0]?.thesis_id ?? null))
+        .catch((e: Error) => setError(e.message));
+      api.tutorOptions().then(setTutorOptions).catch((e: Error) => setTutorError(e.message));
     }
-  }, [isAdmin]);
+  }, [isAdmin, isStudent]);
 
   if (user?.role === "professor") return <Navigate to="/theses" replace />;
   // A student's thesis lives on the home dashboard; admins go to the thesis page.
@@ -36,13 +43,16 @@ export default function RegisterThesisPage() {
 
   async function submit(event: FormEvent) {
     event.preventDefault();
+    if (isStudent && !tutorId) return;
     setBusy(true);
     setError(null);
     try {
       const thesis = await api.registerThesis({
         title,
         abstract: abstract || null,
-        ...(isAdmin ? { student_id: Number(studentId), period_ids: periodIds } : {}),
+        ...(isAdmin
+          ? { student_id: Number(studentId), period_ids: periodIds }
+          : { tutor_professor_id: Number(tutorId) }),
       });
       navigate(isAdmin ? `/theses/${thesis.thesis_id}` : "/");
     } catch (e) {
@@ -85,6 +95,36 @@ export default function RegisterThesisPage() {
           Abstract
           <textarea value={abstract} onChange={(e) => setAbstract(e.target.value)} rows={6} maxLength={5000} />
         </label>
+        {isStudent && (
+          <>
+            <label className="full">
+              Main tutor (professors from your school)
+              <select
+                value={tutorId}
+                onChange={(e) => setTutorId(e.target.value)}
+                disabled={busy || !tutorOptions?.length}
+                required
+              >
+                <option value="">
+                  {tutorOptions === null && !tutorError ? "Loading professors…" : "Select a professor…"}
+                </option>
+                {tutorOptions?.map((professor) => (
+                  <option key={professor.professor_id} value={professor.professor_id}>
+                    {professor.full_name}
+                  </option>
+                ))}
+              </select>
+            </label>
+            {tutorError && (
+              <p className="notice notice-error full" role="alert">{tutorError}</p>
+            )}
+            {tutorOptions?.length === 0 && (
+              <p className="notice notice-error full" role="status">
+                There are no professors listed for your school. Contact coordination.
+              </p>
+            )}
+          </>
+        )}
         {isAdmin && periods.length > 0 && (
           <fieldset className="full fieldset">
             <legend>Academic periods (leave empty to use the period in course)</legend>
@@ -98,7 +138,7 @@ export default function RegisterThesisPage() {
         )}
         {error && <p className="notice notice-error full">{error}</p>}
         <div className="actions full">
-          <button type="submit" className="button" disabled={busy}>
+          <button type="submit" className="button" disabled={busy || (isStudent && !tutorId)}>
             Register topic
           </button>
           <Link to={back} className="button button-secondary">

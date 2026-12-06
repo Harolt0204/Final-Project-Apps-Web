@@ -8,7 +8,7 @@ development only and must never be used on a deployed environment.
 
 Accounts: "admin" is general coordination; "admin.<school>" (admin.math, admin.phys,
 admin.bio, admin.chem, admin.earth, admin.agro) manages only that school (DEC-42).
-People are spread across the six schools, so each school administrator has data.
+Each school has three professors and one student without a thesis for trying registration.
 
 The assignments reproduce the access-model example of the proposal (slide 9):
 Prof. A is tutor of thesis 1 and reviewer of thesis 2; Prof. B is president of
@@ -52,7 +52,7 @@ from app.models import (
 from app.schemas.users import username_from_email
 
 DEV_PASSWORD = "123"
-DOMAIN = "yachaytech.edu.ec"
+DEMO_EMAIL_DOMAIN = "example.org"
 
 # School codes from the catalog that migration 0004 loads.
 MATH, PHYS, BIO, CHEM, EARTH, AGRO = "MATH", "PHYS", "BIO", "CHEM", "EARTH", "AGRO"
@@ -64,6 +64,19 @@ PROFESSORS = [  # key, first, last, school
     ("C", "Lucía", "Paredes", PHYS),
     ("D", "Jorge", "Salazar", EARTH),
     ("E", "Sofía", "Andrade", BIO),
+    ("F", "Javier", "Lozada", MATH),
+    ("G", "Laura", "Carrillo", MATH),
+    ("H", "Emilia", "Serrano", PHYS),
+    ("I", "Ricardo", "Burbano", PHYS),
+    ("J", "Nicolás", "Cárdenas", BIO),
+    ("K", "Daniela", "Montalvo", BIO),
+    ("L", "Valentina", "Salcedo", CHEM),
+    ("M", "Marco", "Villamar", CHEM),
+    ("N", "Julieta", "Paredes", EARTH),
+    ("O", "Adrián", "Benalcázar", EARTH),
+    ("P", "Mariela", "Cevallos", AGRO),
+    ("Q", "Esteban", "Viteri", AGRO),
+    ("R", "Paola", "Yánez", AGRO),
 ]
 
 STUDENTS = [  # key, first, last, school
@@ -74,6 +87,12 @@ STUDENTS = [  # key, first, last, school
     ("s5", "Camila", "Ortiz", AGRO),  # no thesis yet
     ("s6", "Andrés", "Vega", MATH),
     ("s7", "Paula", "Ríos", PHYS),  # perovskite solar cells
+    # Additional students without a thesis for testing one registration per school.
+    ("s8", "Isabel", "Mora", MATH),
+    ("s9", "Bruno", "Neira", PHYS),
+    ("s10", "Renata", "Acosta", BIO),
+    ("s11", "Elena", "Araujo", CHEM),
+    ("s12", "Felipe", "Ledesma", EARTH),
 ]
 
 ORDERED_FLOW = [
@@ -164,7 +183,7 @@ def ascii_lower(text: str) -> str:
 
 
 def email_for(first: str, last: str) -> str:
-    return f"{ascii_lower(first)}.{ascii_lower(last)}@{DOMAIN}"
+    return f"{ascii_lower(first)}.{ascii_lower(last)}@{DEMO_EMAIL_DOMAIN}"
 
 
 def main() -> None:

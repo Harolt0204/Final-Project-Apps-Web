@@ -7,7 +7,7 @@ from sqlalchemy.orm import Session
 
 from app.api.deps import get_current_user, require_roles
 from app.db import get_db
-from app.models import Thesis, TutorRole, User, UserRole
+from app.models import Professor, Thesis, TutorRole, User, UserRole
 from app.schemas.defense import defense_out
 from app.schemas.theses import (
     ThesisCreate,
@@ -15,6 +15,7 @@ from app.schemas.theses import (
     ThesisSummary,
     ThesisUpdate,
     TutorAssign,
+    TutorOption,
 )
 from app.services import compliance
 from app.services import theses as service
@@ -93,6 +94,14 @@ def register_thesis(
     """Register a thesis topic. It starts as PROPOSED and the change is recorded in the
     status history."""
     return thesis_detail(db, service.register_thesis(db, user, data), user)
+
+
+@router.get("/tutor-options", response_model=list[TutorOption])
+def list_tutor_options(
+    user: User = Depends(require_roles(UserRole.STUDENT)), db: Session = Depends(get_db)
+) -> list[Professor]:
+    """List tutor choices from the authenticated student's school."""
+    return service.tutor_options(db, user.student)
 
 
 @router.get("/{thesis_id}", response_model=ThesisDetail)
