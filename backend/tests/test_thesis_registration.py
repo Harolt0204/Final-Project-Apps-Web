@@ -4,7 +4,7 @@ import datetime as dt
 
 import pytest
 
-from app.models import AcademicPeriod, ThesisStatus
+from app.models import AcademicPeriod, School, ThesisStatus
 from tests.conftest import login
 
 ADMIN = "admin"
@@ -32,19 +32,67 @@ def current_period(db):
 # ---------------------------------------------------------------------- registration
 
 
-def test_student_registers_own_thesis(client, world, current_period):
+@pytest.fixture
+def tutor_schools(db, world):
+    math = School(code="MATH", name="Mathematics")
+    physics = School(code="PHYS", name="Physics")
+    world["students"]["s3"].school = math
+    world["profs"]["pA"].school = math
+    world["profs"]["pC"].school = math
+    world["profs"]["pB"].school = physics
+    db.commit()
+
+
+def test_student_sees_only_tutor_names_from_own_school(client, world, tutor_schools):
+    path = "/api/theses/tutor-options"
+    response = client.get(path, headers=login(client, "s3"))
+    assert response.status_code == 200
+    assert response.json() == [
+        {"professor_id": world["profs"][key].professor_id, "full_name": f"{key} Prof"}
+        for key in ("pA", "pC")
+    ]
+    assert client.get(path, headers=login(client, "pA")).status_code == 403
+
+
+def test_student_without_school_gets_help(client, world):
     headers = login(client, "s3")
-    r = client.post("/api/theses", headers=headers, json=TOPIC)
+    response = client.get("/api/theses/tutor-options", headers=headers)
+    assert response.status_code == 422
+    assert "no school assigned" in response.json()["detail"]
+    topic = {**TOPIC, "tutor_professor_id": world["profs"]["pA"].professor_id}
+    assert client.post("/api/theses", headers=headers, json=topic).status_code == 422
+
+
+def test_student_cannot_register_with_an_ineligible_tutor(client, world, tutor_schools):
+    headers = login(client, "s3")
+    assert client.post("/api/theses", headers=headers, json=TOPIC).status_code == 422
+    topic = {**TOPIC, "tutor_professor_id": world["profs"]["pB"].professor_id}
+    assert client.post("/api/theses", headers=headers, json=topic).status_code == 422
+    assert client.get("/api/theses", headers=headers).json() == []
+
+
+def test_student_registers_own_thesis(client, world, current_period, tutor_schools):
+    headers = login(client, "s3")
+    tutor_id = world["profs"]["pC"].professor_id
+    topic = {**TOPIC, "tutor_professor_id": tutor_id}
+    r = client.post("/api/theses", headers=headers, json=topic)
     assert r.status_code == 201, r.text
     body = r.json()
     assert body["status"] == "PROPOSED"
     assert body["student"]["full_name"] == "s3 Student"
+    assert body["tutors"][0]["role"] == "Tutor"
+    assert body["tutors"][0]["professor"]["professor_id"] == tutor_id
     assert [p["name"] for p in body["periods"]] == ["Current"]
     assert body["status_history"][0]["to_status"] == "PROPOSED"
     assert body["status_history"][0]["changed_by_name"] == "s3 Student"
 
     # Only one thesis per student.
-    assert client.post("/api/theses", headers=headers, json=TOPIC).status_code == 409
+    assert client.post("/api/theses", headers=headers, json=topic).status_code == 409
+
+    professor_theses = client.get("/api/theses", headers=login(client, "pC")).json()
+    assert [(entry["thesis_id"], entry["my_roles"]) for entry in professor_theses] == [
+        (body["thesis_id"], ["Tutor"])
+    ]
 
 
 def test_student_cannot_register_for_someone_else(client, world):

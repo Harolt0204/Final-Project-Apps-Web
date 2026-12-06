@@ -32,6 +32,11 @@ class ProfessorOut(PersonOut):
     professor_id: int
 
 
+class TutorOption(ORMModel):
+    professor_id: int
+    full_name: str
+
+
 class TutorOut(ORMModel):
     role: TutorRole
     professor: ProfessorOut
@@ -82,6 +87,7 @@ class ThesisCreate(BaseModel):
     title: Title
     abstract: Abstract | None = None
     student_id: int | None = None
+    tutor_professor_id: int | None = Field(default=None, gt=0)
     # Empty: the thesis is linked to the period in course, if there is one.
     period_ids: list[int] = Field(default_factory=list, max_length=10)
 

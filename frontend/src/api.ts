@@ -66,6 +66,11 @@ export interface Professor extends PersonRecord {
   professor_id: number;
 }
 
+export interface TutorOption {
+  professor_id: number;
+  full_name: string;
+}
+
 export type PersonKind = "students" | "professors";
 
 export interface PersonInput {
@@ -338,8 +343,14 @@ export const api = {
     request<User>(`/api/users/${id}`, json("PATCH", data)),
 
   // Theses (Sprint 2)
-  registerThesis: (data: { title: string; abstract?: string | null; student_id?: number; period_ids?: number[] }) =>
-    request<ThesisDetail>("/api/theses", json("POST", data)),
+  tutorOptions: () => request<TutorOption[]>("/api/theses/tutor-options"),
+  registerThesis: (data: {
+    title: string;
+    abstract?: string | null;
+    student_id?: number;
+    period_ids?: number[];
+    tutor_professor_id?: number;
+  }) => request<ThesisDetail>("/api/theses", json("POST", data)),
   updateThesis: (id: number, data: { title?: string; abstract?: string | null; period_ids?: number[] }) =>
     request<ThesisDetail>(`/api/theses/${id}`, json("PATCH", data)),
   assignTutor: (id: number, slot: "tutor" | "co-tutor", professor_id: number) =>

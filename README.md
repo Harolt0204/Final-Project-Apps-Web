@@ -54,7 +54,7 @@ Requisitos: Python 3.12+, Node 20+, Docker Desktop.
 Copy-Item .env.example .env
 
 # 2. Base de datos
-docker compose up -d db
+docker compose up -d --wait db
 
 # 3. Backend
 cd backend
@@ -79,25 +79,28 @@ npm run dev
 
 ### Cuentas de demostración
 
-`scripts/seed.py` crea el administrador general (usuario `admin`), un administrador por
-escuela, 5 profesores y 7 estudiantes ficticios repartidos entre las escuelas. Se inicia
-sesión con el usuario `nombre.apellido` (sin `@yachaytech.edu.ec`). Todos usan la
-contraseña `DEV_PASSWORD` definida en ese archivo.
+En una base nueva, `scripts/seed.py` crea la cuenta de coordinación general `admin`,
+un administrador por escuela, **tres profesores por escuela** y doce estudiantes ficticios.
+Las fichas usan correos `@example.org`. Para iniciar sesión, usa el nombre de usuario
+y la contraseña de demostración `123`.
 
-| Usuario | Escuela | Profesores | Estudiantes |
-| :--- | :--- | :--- | :--- |
-| `admin` | Todas (coordinación general) | — | — |
-| `admin.math` | Ciencias Matemáticas y Computacionales | Andrea Benítez | Daniela Torres, Mateo Guerrero, Andrés Vega |
-| `admin.phys` | Ciencias Físicas y Nanotecnología | Lucía Paredes | Paula Ríos |
-| `admin.chem` | Ciencias Químicas e Ingeniería | Carlos Mendoza | Valeria Castillo |
-| `admin.bio` | Ciencias Biológicas e Ingeniería | Sofía Andrade | Diego Morales |
-| `admin.earth` | Ciencias de la Tierra, Energía y Ambiente | Jorge Salazar | — |
-| `admin.agro` | Ciencias Agropecuarias y Agroindustriales | — | Camila Ortiz |
+| Escuela | Administrador | Estudiante sin tesis |
+| :--- | :--- | :--- |
+| Ciencias Matemáticas y Computacionales | `admin.math` | `isabel.mora` |
+| Ciencias Físicas y Nanotecnología | `admin.phys` | `bruno.neira` |
+| Ciencias Químicas e Ingeniería | `admin.chem` | `elena.araujo` |
+| Ciencias Biológicas e Ingeniería | `admin.bio` | `renata.acosta` |
+| Ciencias de la Tierra, Energía y Ambiente | `admin.earth` | `felipe.ledesma` |
+| Ciencias Agropecuarias y Agroindustriales | `admin.agro` | `camila.ortiz` |
+
+Para probar el selector, entra con uno de los estudiantes sin tesis, abre
+**Register thesis topic** y elige uno de los tres profesores de su escuela en
+**Main tutor**. Al guardar, el tutor queda asociado a la propuesta.
 
 **Solo para desarrollo local.** Las asignaciones reproducen el ejemplo de la propuesta
 (diapositiva 9): por ejemplo, Andrea Benítez es tutora de la tesis 1 y presidenta del
 tribunal de la tesis 2, y Lucía Paredes es miembro del comité de la tesis 1 y co-tutora de
-la tesis 3. Camila Ortiz todavía no tiene tesis.
+la tesis 3.
 
 ### Reiniciar la base de datos
 
