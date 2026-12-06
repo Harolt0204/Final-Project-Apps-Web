@@ -104,6 +104,13 @@ def main() -> int:
                 f"VALUES ('check.user', 'x', 'admin', {student_id})",
             ),
             (
+                "Only administrators are tied to a school (DEC-42)",
+                CHECK,
+                f"INSERT INTO users (username, password_hash, role, student_id, school_id) "
+                f"VALUES ('check.school', 'x', 'student', {student_id}, "
+                f"(SELECT MIN(school_id) FROM schools))",
+            ),
+            (
                 "In-person defense needs a room",
                 CHECK,
                 "INSERT INTO defenses (thesis_id, scheduled_at, modality) "

@@ -6,6 +6,10 @@ Usage (from backend/, after `alembic upgrade head`):
 All people below are fictitious. Every account uses DEV_PASSWORD, which is for local
 development only and must never be used on a deployed environment.
 
+Accounts: "admin" is general coordination; "admin.<school>" (admin.math, admin.phys,
+admin.bio, admin.chem, admin.earth, admin.agro) manages only that school (DEC-42).
+People are spread across the six schools, so each school administrator has data.
+
 The assignments reproduce the access-model example of the proposal (slide 9):
 Prof. A is tutor of thesis 1 and reviewer of thesis 2; Prof. B is president of
 thesis 1, tutor of thesis 2 and reviewer of thesis 3; Prof. C is reviewer of
@@ -51,24 +55,25 @@ DEV_PASSWORD = "123"
 DOMAIN = "yachaytech.edu.ec"
 
 # School codes from the catalog that migration 0004 loads.
-MATH, PHYS, BIO, CHEM = "MATH", "PHYS", "BIO", "CHEM"
+MATH, PHYS, BIO, CHEM, EARTH, AGRO = "MATH", "PHYS", "BIO", "CHEM", "EARTH", "AGRO"
+SCHOOLS = (MATH, PHYS, BIO, CHEM, EARTH, AGRO)
 
 PROFESSORS = [  # key, first, last, school
     ("A", "Andrea", "Benítez", MATH),
-    ("B", "Carlos", "Mendoza", MATH),
+    ("B", "Carlos", "Mendoza", CHEM),
     ("C", "Lucía", "Paredes", PHYS),
-    ("D", "Jorge", "Salazar", MATH),
+    ("D", "Jorge", "Salazar", EARTH),
     ("E", "Sofía", "Andrade", BIO),
 ]
 
 STUDENTS = [  # key, first, last, school
     ("s1", "Daniela", "Torres", MATH),
     ("s2", "Mateo", "Guerrero", MATH),
-    ("s3", "Valeria", "Castillo", PHYS),
+    ("s3", "Valeria", "Castillo", CHEM),  # graphene quantum dots from biomass
     ("s4", "Diego", "Morales", BIO),
-    ("s5", "Camila", "Ortiz", CHEM),  # no thesis yet
+    ("s5", "Camila", "Ortiz", AGRO),  # no thesis yet
     ("s6", "Andrés", "Vega", MATH),
-    ("s7", "Paula", "Ríos", PHYS),
+    ("s7", "Paula", "Ríos", PHYS),  # perovskite solar cells
 ]
 
 ORDERED_FLOW = [
@@ -174,6 +179,16 @@ def main() -> None:
     password_hash = hash_password(DEV_PASSWORD)  # hash once: bcrypt is slow on purpose
     admin = User(username="admin", password_hash=password_hash, role=UserRole.ADMIN)
     db.add(admin)
+    # One administrator per school (DEC-42), e.g. "admin.math".
+    for code in SCHOOLS:
+        db.add(
+            User(
+                username=f"admin.{code.lower()}",
+                password_hash=password_hash,
+                role=UserRole.ADMIN,
+                school=schools[code],
+            )
+        )
 
     periods = [
         AcademicPeriod(
@@ -398,8 +413,9 @@ def main() -> None:
 
     db.commit()
     print(
-        f"Seed complete: 1 admin, {len(PROFESSORS)} professors, {len(STUDENTS)} students, "
-        f"{len(THESES)} theses. Password for every account: see DEV_PASSWORD in this file."
+        f"Seed complete: 1 general admin, {len(SCHOOLS)} school admins, "
+        f"{len(PROFESSORS)} professors, {len(STUDENTS)} students, {len(THESES)} theses. "
+        "Password for every account: see DEV_PASSWORD in this file."
     )
 
 
