@@ -1,6 +1,6 @@
 import { useEffect, useState, type FormEvent } from "react";
 import { useSearchParams } from "react-router";
-import { api, personId, type PersonRecord, type User, type UserRole } from "../api";
+import { api, isSchoolAdmin, personId, type PersonRecord, type School, type User, type UserRole } from "../api";
 import { useAuth } from "../auth";
 
 export default function UsersPage() {
@@ -47,6 +47,7 @@ export default function UsersPage() {
                   <th>Name</th>
                   <th>User name</th>
                   <th>Role</th>
+                  <th>School</th>
                   <th>Last login</th>
                   <th>Status</th>
                   <th />
@@ -58,6 +59,7 @@ export default function UsersPage() {
                     <td>{u.display_name}</td>
                     <td>{u.username}</td>
                     <td className="capitalize">{u.role}</td>
+                    <td>{u.school?.code ?? (u.role === "admin" ? "All (general)" : "—")}</td>
                     <td>{u.last_login_at ? new Date(u.last_login_at).toLocaleString("en-GB") : "Never"}</td>
                     <td>{u.is_active ? "Active" : "Disabled"}</td>
                     <td>
@@ -79,6 +81,11 @@ export default function UsersPage() {
 }
 
 function NewUserForm({ onCancel, onCreated }: { onCancel: () => void; onCreated: () => void }) {
+  const { user: me } = useAuth();
+  // Only general coordination creates administrators, including school ones (DEC-42).
+  const canCreateAdmins = !isSchoolAdmin(me);
+  const [schools, setSchools] = useState<School[]>([]);
+  const [adminSchool, setAdminSchool] = useState("");
   const [username, setUsername] = useState("");
   const [password, setPassword] = useState("");
   const [role, setRole] = useState<UserRole>("professor");
@@ -88,6 +95,10 @@ function NewUserForm({ onCancel, onCreated }: { onCancel: () => void; onCreated:
 
   // Only people without an account can receive one; the user name defaults to the
   // local part of their e-mail (name.lastname@... -> name.lastname).
+  useEffect(() => {
+    if (canCreateAdmins) api.schools().then(setSchools).catch(() => setSchools([]));
+  }, [canCreateAdmins]);
+
   useEffect(() => {
     setLinkedId("");
     setCandidates([]);
@@ -115,6 +126,7 @@ function NewUserForm({ onCancel, onCreated }: { onCancel: () => void; onCreated:
         role,
         student_id: role === "student" ? id : undefined,
         professor_id: role === "professor" ? id : undefined,
+        school_id: role === "admin" && adminSchool ? Number(adminSchool) : undefined,
       });
       onCreated();
     } catch (e) {
@@ -158,9 +170,22 @@ function NewUserForm({ onCancel, onCreated }: { onCancel: () => void; onCreated:
           <select value={role} onChange={(e) => setRole(e.target.value as UserRole)}>
             <option value="professor">Professor</option>
             <option value="student">Student</option>
-            <option value="admin">Administrator</option>
+            {canCreateAdmins && <option value="admin">Administrator</option>}
           </select>
         </label>
+        {role === "admin" && (
+          <label>
+            Manages
+            <select value={adminSchool} onChange={(e) => setAdminSchool(e.target.value)}>
+              <option value="">All schools (general coordination)</option>
+              {schools.map((s) => (
+                <option key={s.school_id} value={s.school_id}>
+                  {s.name}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
         {role !== "admin" && (
           <label>
             {role === "student" ? "Student" : "Professor"} without an account

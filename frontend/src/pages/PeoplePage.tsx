@@ -9,6 +9,7 @@ import {
   type School,
   type Student,
 } from "../api";
+import { useAuth } from "../auth";
 
 const LABEL: Record<PersonKind, { plural: string; singular: string }> = {
   students: { plural: "Students", singular: "student" },
@@ -17,6 +18,9 @@ const LABEL: Record<PersonKind, { plural: string; singular: string }> = {
 
 /** Administration of students or professors: search, create, edit, delete. */
 export default function PeoplePage({ kind }: { kind: PersonKind }) {
+  const { user } = useAuth();
+  // School administrators (DEC-42) manage the people of their own school only.
+  const ownSchool = user?.school ?? null;
   const [people, setPeople] = useState<PersonRecord[] | null>(null);
   const [schools, setSchools] = useState<School[]>([]);
   const [query, setQuery] = useState("");
@@ -30,10 +34,10 @@ export default function PeoplePage({ kind }: { kind: PersonKind }) {
   const load = useCallback(
     (q = "") =>
       api
-        .people(kind, q)
+        .people(kind, q, ownSchool?.school_id)
         .then(setPeople)
         .catch((e: Error) => setError(e.message)),
-    [kind],
+    [kind, ownSchool?.school_id],
   );
 
   useEffect(() => {
@@ -61,7 +65,8 @@ export default function PeoplePage({ kind }: { kind: PersonKind }) {
         <PersonForm
           key={editId ?? "new"}
           kind={kind}
-          schools={schools}
+          schools={ownSchool ? [ownSchool] : schools}
+          fixedSchool={ownSchool}
           person={editing}
           onCancel={closeForm}
           onSaved={() => {
@@ -159,12 +164,15 @@ export default function PeoplePage({ kind }: { kind: PersonKind }) {
 function PersonForm({
   kind,
   schools,
+  fixedSchool,
   person,
   onCancel,
   onSaved,
 }: {
   kind: PersonKind;
   schools: School[];
+  /** School administrators: new and edited people stay in this school. */
+  fixedSchool: School | null;
   person?: PersonRecord;
   onCancel: () => void;
   onSaved: () => void;
@@ -174,7 +182,11 @@ function PersonForm({
     last_name: person?.last_name ?? "",
     national_id: person?.national_id ?? "",
     email: person?.email ?? "",
-    school_id: person?.school ? String(person.school.school_id) : "",
+    school_id: fixedSchool
+      ? String(fixedSchool.school_id)
+      : person?.school
+        ? String(person.school.school_id)
+        : "",
     institution: person?.institution ?? "Yachay Tech",
     phone: (person as Student | undefined)?.phone ?? "",
   });
@@ -236,8 +248,8 @@ function PersonForm({
         </label>
         <label>
           School
-          <select value={form.school_id} onChange={set("school_id")}>
-            <option value="">—</option>
+          <select value={form.school_id} onChange={set("school_id")} disabled={fixedSchool !== null}>
+            {!fixedSchool && <option value="">—</option>}
             {schools.map((s) => (
               <option key={s.school_id} value={s.school_id}>
                 {s.name}

@@ -28,18 +28,19 @@ export default function HomePage() {
       {!theses && !error && <p className="muted">Loading…</p>}
 
       {theses && user.role === "student" && <ThesisDashboard summary={theses[0]} />}
-      {theses && user.role === "admin" && <AdminHome theses={theses} />}
+      {theses && user.role === "admin" && <AdminHome theses={theses} schoolName={user.school?.name} />}
     </>
   );
 }
 
-function AdminHome({ theses }: { theses: ThesisSummary[] }) {
+function AdminHome({ theses, schoolName }: { theses: ThesisSummary[]; schoolName?: string }) {
   const byStatus = theses.reduce<Record<string, number>>((acc, t) => {
     acc[t.status] = (acc[t.status] ?? 0) + 1;
     return acc;
   }, {});
   return (
     <>
+      {schoolName && <h1>{schoolName}</h1>}
       <div className="stats">
         <Stat label="Theses" value={theses.length} />
         <Stat label="In committee review" value={byStatus.IN_REVIEW ?? 0} />
@@ -51,15 +52,20 @@ function AdminHome({ theses }: { theses: ThesisSummary[] }) {
       </div>
       <ul className="quick-links">
         <li>
-          <Link to="/theses">All theses</Link>
+          <Link to="/theses">{schoolName ? "Theses of the school" : "All theses"}</Link>
         </li>
         <li>
           <Link to="/theses/new">Register a thesis</Link>
         </li>
         <li>
           <Link to="/students">Students</Link> ·{" "}
-          <Link to="/professors">Professors</Link> ·{" "}
-          <Link to="/periods">Academic periods</Link>
+          <Link to="/professors">Professors</Link>
+          {!schoolName && (
+            <>
+              {" "}
+              · <Link to="/periods">Academic periods</Link>
+            </>
+          )}
         </li>
         <li>
           <Link to="/users">User accounts</Link>

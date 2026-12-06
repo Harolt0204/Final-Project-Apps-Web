@@ -338,18 +338,25 @@ function RoomsReport() {
                 <div key={d.day} className="timeline-row">
                   <span className="timeline-day">{dayName(d.day)}</span>
                   <div className="timeline" role="img" aria-label={`${dayName(d.day)}: ${d.bookings.length} bookings`}>
-                    {d.bookings.map((b) => (
-                      <Link
-                        key={b.thesis_id}
-                        to={`/theses/${b.thesis_id}`}
-                        className="timeline-block"
-                        style={{
-                          left: `${Math.max(0, position(b.start))}%`,
-                          width: `${Math.min(100, position(b.end)) - Math.max(0, position(b.start))}%`,
-                        }}
-                        title={`${b.start.slice(11, 16)}–${b.end.slice(11, 16)} · ${b.thesis_title}`}
-                      />
-                    ))}
+                    {d.bookings.map((b) => {
+                      const style = {
+                        left: `${Math.max(0, position(b.start))}%`,
+                        width: `${Math.min(100, position(b.end)) - Math.max(0, position(b.start))}%`,
+                      };
+                      const title = `${b.start.slice(11, 16)}–${b.end.slice(11, 16)} · ${b.thesis_title}`;
+                      // Another school's booking (school administrators): busy, but no link.
+                      return b.thesis_id === null ? (
+                        <span key={b.start} className="timeline-block timeline-other" style={style} title={title} />
+                      ) : (
+                        <Link
+                          key={b.thesis_id}
+                          to={`/theses/${b.thesis_id}`}
+                          className="timeline-block"
+                          style={style}
+                          title={title}
+                        />
+                      );
+                    })}
                   </div>
                   <span className="timeline-free muted small">
                     {d.bookings.length === 0
