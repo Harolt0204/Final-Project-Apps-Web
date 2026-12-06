@@ -47,3 +47,10 @@ def require_roles(*roles: UserRole) -> Callable[..., User]:
         return user
 
     return checker
+
+
+def require_general_admin(user: User = Depends(get_current_user)) -> User:
+    """General coordination only: an administrator not tied to a school (DEC-42)."""
+    if user.role != UserRole.ADMIN or user.school_id is not None:
+        raise HTTPException(status.HTTP_403_FORBIDDEN, "Only general coordination can change this")
+    return user
