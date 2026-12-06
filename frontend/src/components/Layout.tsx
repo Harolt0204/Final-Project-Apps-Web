@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, NavLink, Outlet, useLocation } from "react-router";
-import type { UserRole } from "../api";
+import { isSchoolAdmin, type UserRole } from "../api";
 import { useAuth } from "../auth";
 import { ProfessorStats } from "./Stats";
 import { isThesisDashboard, sectionFrom, THESIS_SECTIONS } from "./thesisSections";
@@ -10,7 +10,9 @@ interface Tab {
   to: string;
   label: string;
   roles: UserRole[];
-  sub?: { to: string; label: string }[];
+  /** Global configuration: general coordination only, not school administrators. */
+  generalOnly?: boolean;
+  sub?: { to: string; label: string; generalOnly?: boolean }[];
 }
 
 // Top tabs and sub-navigation, in the style of the MiYT academic portal.
@@ -32,7 +34,7 @@ const TABS: Tab[] = [
     roles: ["admin"],
     sub: [
       { to: "/defenses", label: "Calendar" },
-      { to: "/rooms", label: "Rooms" },
+      { to: "/rooms", label: "Rooms", generalOnly: true },
     ],
   },
   { to: "/defenses", label: "Defenses", roles: ["professor"] },
@@ -54,7 +56,7 @@ const TABS: Tab[] = [
       { to: "/professors?new=1", label: "New professor" },
     ],
   },
-  { to: "/periods", label: "Periods", roles: ["admin"] },
+  { to: "/periods", label: "Periods", roles: ["admin"], generalOnly: true },
   {
     to: "/reports",
     label: "Reports",
@@ -66,7 +68,7 @@ const TABS: Tab[] = [
       { to: "/reports/rooms", label: "Room availability" },
     ],
   },
-  { to: "/settings", label: "Settings", roles: ["admin"] },
+  { to: "/settings", label: "Settings", roles: ["admin"], generalOnly: true },
   {
     to: "/users",
     label: "Users",
@@ -101,7 +103,8 @@ export default function Layout() {
 
   if (!user) return null;
 
-  const tabs = TABS.filter((t) => t.roles.includes(user.role));
+  const schoolAdmin = isSchoolAdmin(user);
+  const tabs = TABS.filter((t) => t.roles.includes(user.role) && !(schoolAdmin && t.generalOnly));
   const collapsible = tabs.length > 3;
   // A tab is active on its own page and on the pages of its sub-menu (e.g. Rooms).
   const active = tabs.find((t) =>
@@ -122,6 +125,7 @@ export default function Layout() {
         <div className="masthead-top">
           <span className="welcome">
             <strong>Welcome</strong> ({user.username}) · {ROLE_LABEL[user.role]}
+            {user.school && <> · {user.school.code}</>}
           </span>
           <nav className="utility-links" aria-label="Account">
             <span>Sistema de Gestión de Tesis</span>
@@ -181,7 +185,9 @@ export default function Layout() {
               {s.label}
             </Link>
           ))}
-        {active?.sub?.map((s) => (
+        {active?.sub
+          ?.filter((s) => !(schoolAdmin && s.generalOnly))
+          .map((s) => (
           // Compared with the query string too, so "/students?new=1" and "/students"
           // are not both highlighted.
           <Link
