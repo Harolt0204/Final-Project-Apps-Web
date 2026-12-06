@@ -33,6 +33,8 @@ backend/
                     · 0004 catálogo de escuelas · 0005 observaciones del comité
                     · 0006 historial de similitud y ajustes · 0007 requisitos administrativos
                     · 0008 aulas y horario de defensas · 0009 revocación de tokens
+                    · 0010 inicio de sesión con usuario · 0011 avisos de defensa por Gmail
+                    · 0012 administradores por escuela
   scripts/seed.py   datos de demostración
   scripts/verify_db_rules.py   comprueba las reglas de la BD en MySQL
   scripts/create_admin.py      primer administrador en producción
@@ -77,9 +79,21 @@ npm run dev
 
 ### Cuentas de demostración
 
-`scripts/seed.py` crea un administrador (usuario `admin`), 5 profesores y
-7 estudiantes ficticios. Se inicia sesión con el usuario `nombre.apellido` (sin
-`@yachaytech.edu.ec`). Todos usan la contraseña `DEV_PASSWORD` definida en ese archivo.
+`scripts/seed.py` crea el administrador general (usuario `admin`), un administrador por
+escuela, 5 profesores y 7 estudiantes ficticios repartidos entre las escuelas. Se inicia
+sesión con el usuario `nombre.apellido` (sin `@yachaytech.edu.ec`). Todos usan la
+contraseña `DEV_PASSWORD` definida en ese archivo.
+
+| Usuario | Escuela | Profesores | Estudiantes |
+| :--- | :--- | :--- | :--- |
+| `admin` | Todas (coordinación general) | — | — |
+| `admin.math` | Ciencias Matemáticas y Computacionales | Andrea Benítez | Daniela Torres, Mateo Guerrero, Andrés Vega |
+| `admin.phys` | Ciencias Físicas y Nanotecnología | Lucía Paredes | Paula Ríos |
+| `admin.chem` | Ciencias Químicas e Ingeniería | Carlos Mendoza | Valeria Castillo |
+| `admin.bio` | Ciencias Biológicas e Ingeniería | Sofía Andrade | Diego Morales |
+| `admin.earth` | Ciencias de la Tierra, Energía y Ambiente | Jorge Salazar | — |
+| `admin.agro` | Ciencias Agropecuarias y Agroindustriales | — | Camila Ortiz |
+
 **Solo para desarrollo local.** Las asignaciones reproducen el ejemplo de la propuesta
 (diapositiva 9): por ejemplo, Andrea Benítez es tutora de la tesis 1 y presidenta del
 tribunal de la tesis 2, y Lucía Paredes es miembro del comité de la tesis 1 y co-tutora de
@@ -207,6 +221,16 @@ Archivos involucrados:
 ## Modelo de acceso
 
 - Roles globales: `admin`, `professor`, `student`.
+- Hay dos tipos de administrador (DEC-42):
+  - **Coordinación general** (sin escuela): ve todo y es la única que cambia la
+    configuración común: periodos, aulas, ajustes, catálogo de requisitos, escuelas y
+    cuentas de administrador.
+  - **Administrador de escuela** (`users.school_id`): gestiona solo las tesis cuyo
+    estudiante es de su escuela, y los estudiantes, profesores, cuentas, requisitos,
+    defensas y reportes de esa escuela. Puede ver la lista de todos los profesores,
+    porque los comités pueden mezclar escuelas, pero solo edita los suyos. En el reporte
+    de aulas ve las reservas de otras escuelas como ocupadas, sin el título de la tesis.
+    Fuera de su escuela recibe 404, igual que cualquier usuario.
 - Tutor, co-tutor, presidente y miembro del comité **no son roles**: se derivan de las
   asignaciones de cada tesis. Un profesor solo ve las tesis en las que participa, y un
   estudiante solo la suya. Si un usuario no participa en una tesis, la API responde 404.
@@ -220,6 +244,7 @@ Archivos involucrados:
 | Exactamente 1 presidente por tesis | `UNIQUE` sobre una columna generada |
 | Notas entre 0 y 10, similitud entre 0 y 100 % | `CHECK` |
 | Cada cuenta vinculada a la persona que corresponde a su rol | `CHECK ck_users_link` |
+| Solo un administrador puede estar asignado a una escuela | `CHECK ck_users_school_admin` |
 | Historial de cambios de estado | Tabla `thesis_status_history` |
 | Un estudiante, una tesis | `UNIQUE (theses.student_id)` |
 | Escuela válida para estudiantes y profesores | FK a `schools` |
