@@ -516,6 +516,8 @@ class User(TimestampMixin, Base):
             "(role = 'admin' AND student_id IS NULL AND professor_id IS NULL)",
             name="link",
         ),
+        # Only administrators can be tied to a school (DEC-42, migration 0012).
+        CheckConstraint("school_id IS NULL OR role = 'admin'", name="school_admin"),
     )
 
     user_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
@@ -530,16 +532,29 @@ class User(TimestampMixin, Base):
     professor_id: Mapped[int | None] = mapped_column(
         ForeignKey("professors.professor_id"), unique=True
     )
+    # Administrators only: the school they manage. NULL = general coordination (DEC-42).
+    school_id: Mapped[int | None] = mapped_column(ForeignKey("schools.school_id"))
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, server_default="1")
     last_login_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
 
     student: Mapped[Student | None] = relationship()
     professor: Mapped[Professor | None] = relationship()
+    school: Mapped[School | None] = relationship()
 
     @property
     def display_name(self) -> str:
         person = self.student or self.professor
-        return person.full_name if person else "Administrator"
+        if person:
+            return person.full_name
+        return f"Administrator · {self.school.code}" if self.school else "Administrator"
+
+    @property
+    def is_school_admin(self) -> bool:
+        return self.role == UserRole.ADMIN and self.school_id is not None
+
+    @property
+    def is_general_admin(self) -> bool:
+        return self.role == UserRole.ADMIN and self.school_id is None
 
 
 class ThesisStatusHistory(Base):
