@@ -1617,3 +1617,11 @@ code {
     padding: 0.5rem 0.75rem;
   }
 }
+
+/* Room report for school administrators: another school's booking (DEC-42). */
+.timeline-block.timeline-other {
+  background: #9aa8b5;
+}
+.timeline-block.timeline-other:hover {
+  background: #7d8b98;
+}

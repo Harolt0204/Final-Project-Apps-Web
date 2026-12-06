@@ -19,9 +19,15 @@ export interface User {
   display_name: string;
   student_id: number | null;
   professor_id: number | null;
+  /** Administrators of one school (DEC-42); null for general coordination. */
+  school: School | null;
   is_active: boolean;
   last_login_at: string | null;
 }
+
+/** An administrator tied to one school manages only that school (DEC-42). */
+export const isSchoolAdmin = (user: User | null) => user?.role === "admin" && user.school !== null;
+export const isGeneralAdmin = (user: User | null) => user?.role === "admin" && user.school === null;
 
 interface Person {
   full_name: string;
@@ -251,7 +257,8 @@ export interface RoomAvailability {
     occupancy: string;
     days: {
       day: string;
-      bookings: { thesis_id: number; thesis_title: string; start: string; end: string }[];
+      // thesis_id is null for another school's booking (shown to school administrators).
+      bookings: { thesis_id: number | null; thesis_title: string; start: string; end: string }[];
       free: { start: string; end: string }[];
       occupancy: string;
     }[];
@@ -325,6 +332,7 @@ export const api = {
     role: UserRole;
     student_id?: number;
     professor_id?: number;
+    school_id?: number;
   }) => request<User>("/api/users", json("POST", data)),
   updateUser: (id: number, data: { is_active?: boolean; password?: string }) =>
     request<User>(`/api/users/${id}`, json("PATCH", data)),
@@ -423,8 +431,13 @@ export const api = {
     request<{ access_token: string; user: User }>("/api/auth/password", json("PUT", { current_password, new_password })),
 
   // People and catalogs
-  people: <T extends PersonRecord>(kind: PersonKind, q = "") =>
-    request<T[]>(`/api/${kind}` + (q ? `?q=${encodeURIComponent(q)}` : "")),
+  people: <T extends PersonRecord>(kind: PersonKind, q = "", schoolId?: number) => {
+    const params = new URLSearchParams();
+    if (q) params.set("q", q);
+    if (schoolId) params.set("school_id", String(schoolId));
+    const query = params.toString();
+    return request<T[]>(`/api/${kind}` + (query ? `?${query}` : ""));
+  },
   createPerson: (kind: PersonKind, data: PersonInput) => request<PersonRecord>(`/api/${kind}`, json("POST", data)),
   updatePerson: (kind: PersonKind, id: number, data: PersonInput) =>
     request<PersonRecord>(`/api/${kind}/${id}`, json("PATCH", data)),

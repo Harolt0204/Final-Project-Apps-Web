@@ -2,7 +2,7 @@ import { StrictMode, type ReactNode } from "react";
 import { createRoot } from "react-dom/client";
 import { BrowserRouter, Navigate, Route, Routes } from "react-router";
 import { AuthProvider, useAuth } from "./auth";
-import type { UserRole } from "./api";
+import { isSchoolAdmin, type UserRole } from "./api";
 import Layout from "./components/Layout";
 import DefensesPage from "./pages/DefensesPage";
 import HomePage from "./pages/HomePage";
@@ -29,11 +29,21 @@ function ThesisRoute() {
   return user?.role === "professor" ? <ProfessorThesisPage /> : <ThesisDetailPage />;
 }
 
-function RequireAuth({ children, roles }: { children: ReactNode; roles?: UserRole[] }) {
+function RequireAuth({
+  children,
+  roles,
+  general = false,
+}: {
+  children: ReactNode;
+  roles?: UserRole[];
+  /** Global configuration: general coordination only, not school administrators. */
+  general?: boolean;
+}) {
   const { user, loading } = useAuth();
   if (loading) return <p className="muted center">Loading…</p>;
   if (!user) return <Navigate to="/login" replace />;
   if (roles && !roles.includes(user.role)) return <Navigate to="/" replace />;
+  if (general && isSchoolAdmin(user)) return <Navigate to="/" replace />;
   return children;
 }
 
@@ -123,7 +133,7 @@ createRoot(document.getElementById("root")!).render(
             <Route
               path="rooms"
               element={
-                <RequireAuth roles={["admin"]}>
+                <RequireAuth roles={["admin"]} general>
                   <RoomsPage />
                 </RequireAuth>
               }
@@ -131,7 +141,7 @@ createRoot(document.getElementById("root")!).render(
             <Route
               path="settings"
               element={
-                <RequireAuth roles={["admin"]}>
+                <RequireAuth roles={["admin"]} general>
                   <SettingsPage />
                 </RequireAuth>
               }
@@ -139,7 +149,7 @@ createRoot(document.getElementById("root")!).render(
             <Route
               path="periods"
               element={
-                <RequireAuth roles={["admin"]}>
+                <RequireAuth roles={["admin"]} general>
                   <PeriodsPage />
                 </RequireAuth>
               }
