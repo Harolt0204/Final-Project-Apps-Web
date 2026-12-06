@@ -6,7 +6,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import get_current_user, require_general_admin, require_roles
 from app.api.routes.theses import thesis_detail
 from app.db import get_db
 from app.models import Room, User, UserRole
@@ -27,6 +27,8 @@ from app.services.access import get_visible_thesis
 
 router = APIRouter(prefix="/api")
 admin_only = Depends(require_roles(UserRole.ADMIN))
+# Rooms are shared by every school: only general coordination manages them (DEC-42).
+general_admin = Depends(require_general_admin)
 
 
 # ----------------------------------------------------------------------------- rooms
@@ -53,7 +55,7 @@ def _unique_room(db: Session, building: str, name: str, own_id: int | None = Non
 
 
 @router.post(
-    "/rooms", response_model=RoomOut, status_code=201, tags=["Rooms"], dependencies=[admin_only]
+    "/rooms", response_model=RoomOut, status_code=201, tags=["Rooms"], dependencies=[general_admin]
 )
 def create_room(data: RoomCreate, db: Session = Depends(get_db)):
     _unique_room(db, data.building, data.name)
@@ -64,7 +66,9 @@ def create_room(data: RoomCreate, db: Session = Depends(get_db)):
     return room
 
 
-@router.patch("/rooms/{room_id}", response_model=RoomOut, tags=["Rooms"], dependencies=[admin_only])
+@router.patch(
+    "/rooms/{room_id}", response_model=RoomOut, tags=["Rooms"], dependencies=[general_admin]
+)
 def update_room(room_id: int, data: RoomUpdate, db: Session = Depends(get_db)):
     room = db.get(Room, room_id)
     if room is None:
@@ -109,7 +113,8 @@ def defense_calendar(
     user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Defenses the user takes part in (all of them for administrators)."""
+    """Defenses the user takes part in (their school's for a school administrator, all
+    of them for general coordination)."""
     min_grade = compliance.min_passing_grade(db)
     return [
         defense_out(
@@ -136,6 +141,7 @@ def schedule_defense(
     db: Session = Depends(get_db),
 ) -> ThesisDetail:
     """Schedule or reschedule. 409 explains any room or jury conflict."""
+    get_visible_thesis(db, user, thesis_id)  # 404 outside a school administrator's school
     thesis = service.schedule_defense(
         db,
         thesis_id,
@@ -152,6 +158,7 @@ def schedule_defense(
 def cancel_defense(
     thesis_id: int, user: User = admin_only, db: Session = Depends(get_db)
 ) -> ThesisDetail:
+    get_visible_thesis(db, user, thesis_id)
     return thesis_detail(db, service.cancel_defense(db, thesis_id), user)
 
 

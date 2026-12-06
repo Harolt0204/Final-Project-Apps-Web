@@ -77,7 +77,8 @@ def thesis_detail(db: Session, thesis: Thesis, user: User) -> ThesisDetail:
 def list_theses(
     user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> list[ThesisSummary]:
-    """Admins see every thesis; professors, those they tutor or review; students, their own."""
+    """General coordination sees every thesis; a school administrator, those of their
+    school; professors, those they tutor or review; students, their own."""
     theses = db.scalars(visible_theses_query(user)).all()
     return [
         _hide_jury_grades(ThesisSummary.model_validate(_common_fields(t, user)), user)
@@ -124,6 +125,7 @@ def assign_tutor(
 ) -> ThesisDetail:
     """Assign or replace the tutor or co-tutor (DEC-03). A professor cannot be tutor and
     co-tutor, nor tutor and reviewer, of the same thesis."""
+    get_visible_thesis(db, user, thesis_id)  # 404 outside a school administrator's school
     return thesis_detail(
         db, service.assign_tutor(db, thesis_id, slot.role, data.professor_id), user
     )
@@ -136,4 +138,5 @@ def remove_tutor(
     user: User = Depends(require_roles(UserRole.ADMIN)),
     db: Session = Depends(get_db),
 ) -> ThesisDetail:
+    get_visible_thesis(db, user, thesis_id)
     return thesis_detail(db, service.remove_tutor(db, thesis_id, slot.role), user)

@@ -1,12 +1,13 @@
-"""Schools and academic periods. Any logged-in user can read them; admins edit them."""
+"""Schools and academic periods. Any logged-in user can read them; general coordination
+edits them (DEC-42)."""
 
 from fastapi import APIRouter, Depends, HTTPException, Response, status
 from sqlalchemy import exists, select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import get_current_user, require_general_admin
 from app.db import get_db
-from app.models import AcademicPeriod, School, UserRole, thesis_period
+from app.models import AcademicPeriod, School, thesis_period
 from app.schemas.catalog import (
     PeriodCreate,
     PeriodOut,
@@ -17,7 +18,7 @@ from app.schemas.catalog import (
 )
 
 router = APIRouter(prefix="/api", dependencies=[Depends(get_current_user)])
-admin = [Depends(require_roles(UserRole.ADMIN))]
+admin = [Depends(require_general_admin)]
 
 
 def _unique(db: Session, model, field: str, value, own_id: int | None, label: str) -> None:

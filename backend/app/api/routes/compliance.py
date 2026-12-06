@@ -4,7 +4,7 @@ from fastapi import APIRouter, Depends, HTTPException, Query, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from app.api.deps import get_current_user, require_roles
+from app.api.deps import get_current_user, require_general_admin, require_roles
 from app.db import get_db
 from app.models import RequirementType, Student, SystemSetting, User, UserRole
 from app.schemas.compliance import (
@@ -20,10 +20,12 @@ from app.schemas.compliance import (
     StudentRequirementsOut,
 )
 from app.services import compliance
-from app.services.access import get_visible_thesis
+from app.services.access import get_visible_thesis, require_in_scope
 
 router = APIRouter(prefix="/api")
 admin_only = Depends(require_roles(UserRole.ADMIN))
+# The requirement catalog and the settings apply to every school (DEC-42).
+general_admin = Depends(require_general_admin)
 
 
 def _checklist(db: Session, student: Student) -> StudentRequirementsOut:
@@ -65,6 +67,7 @@ def record_similarity_check(
     db: Session = Depends(get_db),
 ):
     """Record a check. The verdict is computed from the threshold in force."""
+    get_visible_thesis(db, user, thesis_id)  # 404 outside a school administrator's school
     return compliance.record_similarity_check(
         db,
         user,
@@ -97,7 +100,7 @@ def list_requirement_types(
     response_model=RequirementTypeOut,
     status_code=status.HTTP_201_CREATED,
     tags=["Requirements"],
-    dependencies=[admin_only],
+    dependencies=[general_admin],
 )
 def create_requirement_type(data: RequirementTypeCreate, db: Session = Depends(get_db)):
     for field in ("code", "name"):
@@ -117,7 +120,7 @@ def create_requirement_type(data: RequirementTypeCreate, db: Session = Depends(g
     "/requirement-types/{type_id}",
     response_model=RequirementTypeOut,
     tags=["Requirements"],
-    dependencies=[admin_only],
+    dependencies=[general_admin],
 )
 def update_requirement_type(
     type_id: int, data: RequirementTypeUpdate, db: Session = Depends(get_db)
@@ -147,10 +150,13 @@ def update_requirement_type(
 def student_requirements(
     student_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> StudentRequirementsOut:
-    """Administrators see anyone's checklist; a student only their own."""
+    """Administrators see the checklists of the students they manage; a student only
+    their own."""
     if user.role != UserRole.ADMIN and user.student_id != student_id:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Student not found")
     student = db.get(Student, student_id)
+    if user.role == UserRole.ADMIN:
+        require_in_scope(user, student, "Student")
     if student is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Student not found")
     return _checklist(db, student)
@@ -182,6 +188,7 @@ def set_requirement(
     db: Session = Depends(get_db),
 ) -> StudentRequirementsOut:
     """Certify a requirement, or record that it was rejected (with a note)."""
+    require_in_scope(user, db.get(Student, student_id), "Student")
     student = compliance.set_requirement(
         db,
         user,
@@ -198,12 +205,12 @@ def set_requirement(
     "/students/{student_id}/requirements/{type_id}",
     response_model=StudentRequirementsOut,
     tags=["Requirements"],
-    dependencies=[admin_only],
 )
 def clear_requirement(
-    student_id: int, type_id: int, db: Session = Depends(get_db)
+    student_id: int, type_id: int, user: User = admin_only, db: Session = Depends(get_db)
 ) -> StudentRequirementsOut:
     """Back to pending."""
+    require_in_scope(user, db.get(Student, student_id), "Student")
     return _checklist(db, compliance.clear_requirement(db, student_id, type_id))
 
 
@@ -216,7 +223,7 @@ def list_settings(_user: User = Depends(get_current_user), db: Session = Depends
 
 
 @router.put(
-    "/settings/{key}", response_model=SettingOut, tags=["Settings"], dependencies=[admin_only]
+    "/settings/{key}", response_model=SettingOut, tags=["Settings"], dependencies=[general_admin]
 )
 def update_setting(key: str, data: SettingUpdate, db: Session = Depends(get_db)):
     return compliance.update_setting(db, key, data.value)

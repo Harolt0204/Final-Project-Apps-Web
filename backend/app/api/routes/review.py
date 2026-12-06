@@ -58,7 +58,9 @@ def set_reviewer(
     user: User = Depends(require_roles(UserRole.ADMIN)),
     db: Session = Depends(get_db),
 ) -> ThesisDetail:
-    """Add a reviewer or change their role (President / Committee)."""
+    """Add a reviewer or change their role (President / Committee). Reviewers may come
+    from any school."""
+    get_visible_thesis(db, user, thesis_id)  # 404 outside a school administrator's school
     thesis = review.set_reviewer(db, thesis_id, professor_id, data.role)
     return thesis_detail(db, thesis, user)
 
@@ -70,6 +72,7 @@ def remove_reviewer(
     user: User = Depends(require_roles(UserRole.ADMIN)),
     db: Session = Depends(get_db),
 ) -> ThesisDetail:
+    get_visible_thesis(db, user, thesis_id)
     return thesis_detail(db, review.remove_reviewer(db, thesis_id, professor_id), user)
 
 
