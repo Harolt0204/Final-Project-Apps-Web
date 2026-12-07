@@ -21,6 +21,7 @@ from app.schemas.compliance import (
 )
 from app.services import compliance
 from app.services.access import get_visible_thesis, require_in_scope
+from app.services.manuscripts import visible_versions
 
 router = APIRouter(prefix="/api")
 admin_only = Depends(require_roles(UserRole.ADMIN))
@@ -48,9 +49,20 @@ def list_similarity_checks(
     thesis_id: int, user: User = Depends(get_current_user), db: Session = Depends(get_db)
 ) -> SimilarityOut:
     thesis = get_visible_thesis(db, user, thesis_id)
+    versions = visible_versions(db, user, thesis).all()
+    version = versions[0] if versions else None
+    visible_ids = {item.version_id for item in versions}
+    latest = compliance.latest_similarity_check(thesis, version)
     return SimilarityOut(
         threshold=compliance.similarity_threshold(db),
-        checks=[SimilarityCheckOut.model_validate(c) for c in thesis.similarity_checks],
+        checks=[
+            SimilarityCheckOut.model_validate(c)
+            for c in thesis.similarity_checks
+            if c.manuscript_version_id is None or c.manuscript_version_id in visible_ids
+        ],
+        latest_check_id=latest.check_id if latest else None,
+        manuscript_version_id=version.version_id if version else None,
+        manuscript_version_number=version.version_number if version else None,
     )
 
 
@@ -77,6 +89,7 @@ def record_similarity_check(
         data.checked_at,
         str(data.report_url) if data.report_url else None,
         data.notes,
+        data.manuscript_version_id,
     )
 
 

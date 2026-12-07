@@ -5,6 +5,7 @@ import { useAuth } from "../auth";
 import CommitteePanel from "./CommitteePanel";
 import DefensePanel from "./DefensePanel";
 import EditTopicForm from "./EditTopicForm";
+import ManuscriptsPanel from "./ManuscriptsPanel";
 import ObservationsPanel from "./ObservationsPanel";
 import RequirementsPanel from "./RequirementsPanel";
 import SimilarityPanel from "./SimilarityPanel";
@@ -149,6 +150,8 @@ function SectionContent({
       );
     case "observations":
       return <ObservationsPanel thesis={thesis} user={user} onChanged={onChanged} alwaysShow />;
+    case "manuscript":
+      return <ManuscriptsPanel key={thesis.thesis_id} thesis={thesis} user={user} onChanged={onChanged} />;
     case "plagiarism":
       return <SimilarityPanel thesis={thesis} user={user} onChanged={onChanged} />;
     case "history":

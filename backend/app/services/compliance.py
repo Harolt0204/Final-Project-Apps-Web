@@ -13,6 +13,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.models import (
+    ManuscriptVersion,
     PlagiarismCheck,
     RequirementStatus,
     RequirementType,
@@ -24,6 +25,7 @@ from app.models import (
     ThesisStatus,
     User,
 )
+from app.services.manuscripts import latest_version
 
 SIMILARITY_KEY = "similarity_max_percentage"
 DEFAULT_SIMILARITY_MAX = Decimal("10.00")
@@ -104,9 +106,13 @@ def record_similarity_check(
     checked_at: dt.datetime | None,
     report_url: str | None,
     notes: str | None,
+    manuscript_version_id: int | None,
 ) -> PlagiarismCheck:
     thesis = db.scalars(
-        select(Thesis).where(Thesis.thesis_id == thesis_id).with_for_update()
+        select(Thesis)
+        .where(Thesis.thesis_id == thesis_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     ).first()
     if thesis is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Thesis not found")
@@ -120,12 +126,20 @@ def record_similarity_check(
         raise HTTPException(
             status.HTTP_422_UNPROCESSABLE_CONTENT, "checked_at cannot be in the future"
         )
+    version = latest_version(db, thesis_id, lock=True)
+    current_id = version.version_id if version else None
+    if manuscript_version_id != current_id:
+        raise HTTPException(
+            status.HTTP_409_CONFLICT,
+            "The manuscript version has changed. Reload before recording a check.",
+        )
 
     # The verdict follows the threshold in force, which is stored with the check, so
     # later threshold changes do not rewrite past verdicts.
     threshold = similarity_threshold(db)
     check = PlagiarismCheck(
         thesis_id=thesis_id,
+        manuscript_version_id=current_id,
         similarity_percentage=percentage,
         checked_at=checked_at,
         tool=tool,
@@ -143,9 +157,14 @@ def record_similarity_check(
     return check
 
 
-def latest_similarity_check(thesis: Thesis) -> PlagiarismCheck | None:
-    checks = thesis.similarity_checks
-    return checks[-1] if checks else None
+def latest_similarity_check(
+    thesis: Thesis, version: ManuscriptVersion | None
+) -> PlagiarismCheck | None:
+    version_id = version.version_id if version else None
+    return next(
+        (c for c in reversed(thesis.similarity_checks) if c.manuscript_version_id == version_id),
+        None,
+    )
 
 
 # ------------------------------------------------------------ administrative requirements

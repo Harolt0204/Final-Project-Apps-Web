@@ -222,6 +222,20 @@ class Thesis(TimestampMixin, Base):
     )
 
 
+class ManuscriptVersion(Base):
+    __tablename__ = "manuscript_versions"
+    __table_args__ = (UniqueConstraint("thesis_id", "version_number"),)
+
+    version_id: Mapped[int] = mapped_column(Integer, primary_key=True)
+    thesis_id: Mapped[int] = mapped_column(ForeignKey("theses.thesis_id", ondelete="RESTRICT"))
+    version_number: Mapped[int]
+    storage_key: Mapped[str] = mapped_column(String(32), unique=True)
+    filename: Mapped[str] = mapped_column(String(255))
+    size_bytes: Mapped[int]
+    created_at: Mapped[dt.datetime] = mapped_column(DateTime, server_default=func.now())
+    submitted_at: Mapped[dt.datetime | None] = mapped_column(DateTime)
+
+
 class TutorAssignment(TimestampMixin, Base):
     """DEC-03: PK (thesis_id, role) => at most one Tutor and one Co-Tutor per thesis;
     UNIQUE (thesis_id, professor_id) => tutor and co-tutor are different people."""
@@ -402,6 +416,9 @@ class PlagiarismCheck(TimestampMixin, Base):
 
     check_id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
     thesis_id: Mapped[int] = mapped_column(ForeignKey("theses.thesis_id", ondelete="CASCADE"))
+    manuscript_version_id: Mapped[int | None] = mapped_column(
+        ForeignKey("manuscript_versions.version_id", ondelete="RESTRICT")
+    )
     similarity_percentage: Mapped[Decimal] = mapped_column(Numeric(5, 2))
     checked_at: Mapped[dt.datetime] = mapped_column(DateTime)
     tool: Mapped[str] = mapped_column(String(100))
@@ -417,6 +434,11 @@ class PlagiarismCheck(TimestampMixin, Base):
     )
 
     recorder: Mapped["User | None"] = relationship()
+    manuscript_version: Mapped[ManuscriptVersion | None] = relationship()
+
+    @property
+    def manuscript_version_number(self) -> int | None:
+        return self.manuscript_version.version_number if self.manuscript_version else None
 
     @property
     def recorded_by_name(self) -> str | None:

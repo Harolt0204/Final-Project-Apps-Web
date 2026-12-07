@@ -16,6 +16,7 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PIP_NO_CACHE_DIR=1 \
     ENVIRONMENT=production \
     STATIC_DIR=/app/static \
+    MANUSCRIPT_STORAGE_DIR=/var/lib/thesis/manuscripts \
     PORT=8000
 WORKDIR /app
 
@@ -29,7 +30,8 @@ COPY backend/scripts ./scripts
 COPY --from=web /web/dist ./static
 
 # Run as an unprivileged user.
-RUN useradd --create-home --uid 10001 appuser
+RUN useradd --create-home --uid 10001 appuser \
+    && install -d -o appuser -g appuser -m 0700 /var/lib/thesis/manuscripts
 USER appuser
 
 EXPOSE 8000

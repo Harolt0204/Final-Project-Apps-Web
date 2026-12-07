@@ -22,7 +22,9 @@ from fastapi import HTTPException, status
 from sqlalchemy import select
 from sqlalchemy.orm import Session, object_session
 
+from app.core.security import now_local
 from app.models import (
+    ManuscriptVersion,
     ObservationStatus,
     ReviewerRole,
     SimilarityVerdict,
@@ -33,7 +35,8 @@ from app.models import (
     User,
     UserRole,
 )
-from app.services.compliance import missing_requirements
+from app.services.compliance import latest_similarity_check, missing_requirements
+from app.services.manuscripts import latest_version
 
 S = ThesisStatus
 
@@ -77,9 +80,15 @@ def observations_resolved(thesis: Thesis) -> str | None:
 
 
 def similarity_accepted(thesis: Thesis) -> str | None:
-    if not thesis.similarity_checks:
+    version = latest_version(object_session(thesis), thesis.thesis_id)
+    latest = latest_similarity_check(thesis, version)
+    if latest is None:
+        if version:
+            return (
+                "No similarity check has been recorded for "
+                f"manuscript version {version.version_number}"
+            )
         return "No similarity check has been recorded"
-    latest = thesis.similarity_checks[-1]
     if latest.verdict != SimilarityVerdict.ACCEPTED:
         return (
             f"The latest similarity check ({latest.similarity_percentage}%) exceeds "
@@ -102,6 +111,13 @@ class Rule:
     comment_required: bool = False
     label: str = ""
     on_apply: Callable[[Thesis], None] | None = field(default=None, compare=False)
+    requires_new_manuscript: bool = False
+
+    def blockers(self, thesis: Thesis, version: ManuscriptVersion | None) -> list[str]:
+        blockers = [msg for check in self.checks if (msg := check(thesis))]
+        if self.requires_new_manuscript and (version is None or version.submitted_at is not None):
+            blockers.append("The student must upload a new PDF manuscript before submission")
+        return blockers
 
 
 def _clear_approvals(thesis: Thesis) -> None:
@@ -125,7 +141,12 @@ TRANSITIONS: dict[ThesisStatus, dict[ThesisStatus, Rule]] = {
         S.THESIS_II: Rule(ADMIN_OR_TUTOR, (has_tutor,), label="Pass to Thesis II"),
     },
     S.THESIS_II: {
-        S.IN_REVIEW: Rule(ADMIN_OR_TUTOR, (full_committee,), label="Submit to committee"),
+        S.IN_REVIEW: Rule(
+            ADMIN_OR_TUTOR,
+            (full_committee,),
+            label="Submit to committee",
+            requires_new_manuscript=True,
+        ),
     },
     S.IN_REVIEW: {
         S.READY_FOR_DEFENSE: Rule(
@@ -165,7 +186,12 @@ def options(user: User, thesis: Thesis) -> list[dict]:
     mine = actors_for(user, thesis)
     result = []
     for target, rule in TRANSITIONS.get(thesis.status, {}).items():
-        blockers = [msg for check in rule.checks if (msg := check(thesis))]
+        version = (
+            latest_version(object_session(thesis), thesis.thesis_id)
+            if rule.requires_new_manuscript
+            else None
+        )
+        blockers = rule.blockers(thesis, version)
         result.append(
             {
                 "to_status": target,
@@ -200,7 +226,10 @@ def change_status(
 ) -> Thesis:
     # Lock the row: two concurrent transitions must not both read the same old status.
     thesis = db.scalars(
-        select(Thesis).where(Thesis.thesis_id == thesis_id).with_for_update()
+        select(Thesis)
+        .where(Thesis.thesis_id == thesis_id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
     ).first()
     if thesis is None:
         raise HTTPException(status.HTTP_404_NOT_FOUND, "Thesis not found")
@@ -216,12 +245,15 @@ def change_status(
     if rule.comment_required and not (comment and comment.strip()):
         raise HTTPException(status.HTTP_422_UNPROCESSABLE_CONTENT, "A comment is required")
 
-    blockers = [msg for check in rule.checks if (msg := check(thesis))]
+    version = latest_version(db, thesis_id, lock=True) if rule.requires_new_manuscript else None
+    blockers = rule.blockers(thesis, version)
     if blockers:
         raise HTTPException(status.HTTP_409_CONFLICT, "; ".join(blockers))
 
     if rule.on_apply:
         rule.on_apply(thesis)
+    if version is not None:
+        version.submitted_at = now_local()
     record_status(db, thesis, target, user, comment.strip() if comment else None)
     db.commit()
     return thesis

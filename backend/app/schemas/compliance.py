@@ -32,6 +32,7 @@ class ORMModel(BaseModel):
 
 
 class SimilarityCheckCreate(BaseModel):
+    manuscript_version_id: int | None = None
     similarity_percentage: Annotated[Decimal, Field(ge=0, le=100, max_digits=5, decimal_places=2)]
     tool: Text100
     # When the report was produced. Defaults to now; cannot be in the future.
@@ -42,6 +43,7 @@ class SimilarityCheckCreate(BaseModel):
 
 class SimilarityCheckOut(ORMModel):
     check_id: int
+    manuscript_version_number: int | None
     similarity_percentage: Decimal
     checked_at: dt.datetime
     tool: str
@@ -57,6 +59,9 @@ class SimilarityOut(BaseModel):
 
     threshold: Decimal
     checks: list[SimilarityCheckOut]
+    latest_check_id: int | None
+    manuscript_version_id: int | None
+    manuscript_version_number: int | None
 
 
 # ----------------------------------------------------------------------- requirements

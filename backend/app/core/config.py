@@ -36,6 +36,7 @@ class Settings(BaseSettings):
     # Folder with the built frontend (index.html + assets). When set, the API also serves
     # the single-page app, so production runs as one service on one origin.
     static_dir: Path | None = None
+    manuscript_storage_dir: Path = PROJECT_ROOT / "storage" / "manuscripts"
 
     gmail_demo_enabled: bool = False
     gmail_sender: EmailStr | Literal[""] = ""
