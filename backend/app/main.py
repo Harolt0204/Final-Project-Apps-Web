@@ -18,6 +18,7 @@ from app.api.routes import (
     compliance,
     defense,
     health,
+    manuscripts,
     people,
     reports,
     review,
@@ -130,6 +131,7 @@ app.include_router(health.router)
 app.include_router(auth.router)
 app.include_router(users.router)
 app.include_router(theses.router)
+app.include_router(manuscripts.router)
 app.include_router(review.router)
 app.include_router(compliance.router)
 app.include_router(defense.router)

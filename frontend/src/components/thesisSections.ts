@@ -5,6 +5,7 @@
 export const THESIS_SECTIONS = [
   { key: "next-steps", label: "Next Steps" },
   { key: "requirements", label: "Requirements" },
+  { key: "manuscript", label: "Manuscript" },
   { key: "observations", label: "Observations" },
   { key: "plagiarism", label: "Plagiarism" },
   { key: "history", label: "History" },

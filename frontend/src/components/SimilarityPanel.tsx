@@ -1,5 +1,5 @@
 import { useEffect, useState, type FormEvent } from "react";
-import { api, localDate, type SimilarityCheck, type ThesisDetail, type User } from "../api";
+import { api, localDate, type SimilarityHistory, type ThesisDetail, type User } from "../api";
 
 const RECORDABLE = ["THESIS_II", "IN_REVIEW"];
 
@@ -17,7 +17,7 @@ export default function SimilarityPanel({
   user: User;
   onChanged: () => void;
 }) {
-  const [data, setData] = useState<{ threshold: string; checks: SimilarityCheck[] } | null>(null);
+  const [data, setData] = useState<SimilarityHistory | null>(null);
   const [showForm, setShowForm] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -29,13 +29,13 @@ export default function SimilarityPanel({
   }, [thesis]);
 
   const canRecord = user.role === "admin" && RECORDABLE.includes(thesis.status);
-  const latest = data?.checks.at(-1);
+  const latest = data?.checks.find((check) => check.check_id === data.latest_check_id);
 
   return (
     <section className="panel">
       <div className="panel-title">
         <h2>Similarity check</h2>
-        {canRecord && !showForm && (
+        {canRecord && data && !showForm && (
           <button type="button" className="button button-small" onClick={() => setShowForm(true)}>
             Record check
           </button>
@@ -46,9 +46,11 @@ export default function SimilarityPanel({
       )}
       {error && <p className="notice notice-error">{error}</p>}
 
-      {showForm && (
+      {showForm && data && (
         <SimilarityForm
           thesisId={thesis.thesis_id}
+          manuscriptVersionId={data.manuscript_version_id}
+          manuscriptVersionNumber={data.manuscript_version_number}
           onCancel={() => setShowForm(false)}
           onSaved={() => {
             setShowForm(false);
@@ -57,7 +59,13 @@ export default function SimilarityPanel({
         />
       )}
 
-      {data && data.checks.length === 0 && <p className="muted">No similarity check recorded yet.</p>}
+      {data && !latest && (
+        <p className="muted">
+          {data.manuscript_version_number === null
+            ? "No similarity check recorded yet."
+            : `No similarity check recorded for manuscript version ${data.manuscript_version_number}.`}
+        </p>
+      )}
       {latest && (
         <div className={`similarity-latest ${latest.verdict === "ACCEPTED" ? "ok" : "bad"}`}>
           <span className="similarity-value">{Number(latest.similarity_percentage)}%</span>
@@ -66,6 +74,7 @@ export default function SimilarityPanel({
             <br />
             <span className="muted small">
               {latest.tool} · {formatDate(latest.checked_at)}
+              {latest.manuscript_version_number !== null && ` · Version ${latest.manuscript_version_number}`}
             </span>
           </span>
         </div>
@@ -76,6 +85,7 @@ export default function SimilarityPanel({
             <thead>
               <tr>
                 <th>Date</th>
+                <th>Version</th>
                 <th>Similarity</th>
                 <th>Threshold</th>
                 <th>Verdict</th>
@@ -87,6 +97,7 @@ export default function SimilarityPanel({
               {[...data.checks].reverse().map((c) => (
                 <tr key={c.check_id} title={c.notes ?? ""}>
                   <td>{formatDate(c.checked_at)}</td>
+                  <td>{c.manuscript_version_number ?? "—"}</td>
                   <td>{Number(c.similarity_percentage)}%</td>
                   <td>{Number(c.threshold_applied)}%</td>
                   <td>
@@ -116,10 +127,14 @@ export default function SimilarityPanel({
 
 function SimilarityForm({
   thesisId,
+  manuscriptVersionId,
+  manuscriptVersionNumber,
   onCancel,
   onSaved,
 }: {
   thesisId: number;
+  manuscriptVersionId: number | null;
+  manuscriptVersionNumber: number | null;
   onCancel: () => void;
   onSaved: () => void;
 }) {
@@ -136,6 +151,7 @@ function SimilarityForm({
     setError(null);
     try {
       await api.addSimilarity(thesisId, {
+        manuscript_version_id: manuscriptVersionId,
         similarity_percentage: percentage,
         tool,
         // Today means "now"; another day is recorded at noon of that day.
@@ -151,6 +167,9 @@ function SimilarityForm({
 
   return (
     <form className="form-grid inline-form" onSubmit={submit}>
+      {manuscriptVersionNumber !== null && (
+        <p className="muted full">Recording a check for manuscript version {manuscriptVersionNumber}.</p>
+      )}
       <label>
         Similarity (%)
         <input type="number" min={0} max={100} step="0.01" value={percentage} onChange={(e) => setPercentage(e.target.value)} required />

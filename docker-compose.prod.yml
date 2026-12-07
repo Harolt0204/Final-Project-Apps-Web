@@ -41,8 +41,11 @@ services:
       # Same origin as the API: no cross-origin access is needed.
       CORS_ORIGINS: ""
       TZ: America/Guayaquil
+    volumes:
+      - manuscripts_data:/var/lib/thesis/manuscripts
     ports:
       - "8080:8000"
 
 volumes:
   db_data:
+  manuscripts_data:

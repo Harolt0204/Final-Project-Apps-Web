@@ -4,6 +4,7 @@ import { api, ApiError, type Professor, type ThesisDetail } from "../api";
 import { useAuth } from "../auth";
 import CommitteePanel from "../components/CommitteePanel";
 import DefensePanel from "../components/DefensePanel";
+import ManuscriptsPanel from "../components/ManuscriptsPanel";
 import ObservationsPanel from "../components/ObservationsPanel";
 import RequirementsPanel from "../components/RequirementsPanel";
 import SimilarityPanel from "../components/SimilarityPanel";
@@ -101,6 +102,7 @@ export default function ThesisDetailPage() {
         </section>
       </div>
 
+      <ManuscriptsPanel key={thesis.thesis_id} thesis={thesis} user={user} onChanged={load} />
       <ObservationsPanel thesis={thesis} user={user} onChanged={load} />
 
       <SimilarityPanel thesis={thesis} user={user} onChanged={load} />

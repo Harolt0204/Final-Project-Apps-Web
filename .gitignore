@@ -26,6 +26,7 @@ Thumbs.db
 *.pdf
 *.pptx
 documentation.md
+/storage/manuscripts/
 
 # Local tool configuration
 .claude/

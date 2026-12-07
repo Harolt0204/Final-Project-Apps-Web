@@ -280,6 +280,19 @@ Cada paso indica quién puede darlo (coordinación o el tutor) y qué requisitos
 cumplirse; el detalle de la tesis muestra a todos los participantes lo que falta.
 Cada cambio queda en `thesis_status_history` con autor, fecha y comentario.
 
+### Versiones del manuscrito
+
+Desde `TOPIC_APPROVED`, el estudiante puede cargar PDFs de hasta 10 MB en **Manuscript**.
+El historial se conserva en Tesis I y Tesis II. Al usar **Submit to committee**,
+se fija la última versión y el tribunal puede descargarla. Si coordinación usa
+**Return for changes**, el estudiante debe cargar una nueva versión para la siguiente revisión.
+El control manual de similitud queda asociado a la versión seleccionada.
+
+Para una base de desarrollo existente, ejecuta `alembic upgrade head` en `backend/` antes de
+reiniciar el servidor. MySQL guarda el historial y los PDF se guardan en el directorio privado
+`storage/manuscripts/` o en la ruta indicada por `MANUSCRIPT_STORAGE_DIR`. En Compose de
+producción se usa el volumen `manuscripts_data`. Respalda la base y los PDF juntos.
+
 ## Plan de sprints
 
 | Sprint | Incremento | Estado |

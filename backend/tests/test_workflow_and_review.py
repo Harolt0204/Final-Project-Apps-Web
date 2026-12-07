@@ -2,6 +2,7 @@
 
 import pytest
 
+from app.core.config import get_settings
 from app.core.security import hash_password
 from app.models import (
     Professor,
@@ -15,6 +16,7 @@ from app.schemas.users import username_from_email
 from tests.conftest import PASSWORD, login
 
 ADMIN = "admin"
+PDF = b"%PDF-1.4\n%%EOF\n"
 
 
 def email(key: str) -> str:
@@ -24,6 +26,12 @@ def email(key: str) -> str:
 @pytest.fixture
 def admin(client, world):
     return login(client, ADMIN)
+
+
+@pytest.fixture
+def manuscript_dir(tmp_path, monkeypatch):
+    monkeypatch.setattr(get_settings(), "manuscript_storage_dir", tmp_path)
+    return tmp_path
 
 
 @pytest.fixture
@@ -122,10 +130,12 @@ def test_tutor_moves_thesis_i_to_ii_but_cannot_approve_topics(client, world, db)
     assert move(client, tutor, t1.thesis_id, "THESIS_II").status_code == 200
 
 
-def test_review_needs_full_committee(client, admin, world, db, extra_profs):
+def test_review_needs_full_committee(client, admin, world, db, extra_profs, manuscript_dir):
     t1 = world["t1"]
     t1.status = ThesisStatus.THESIS_II
     db.commit()
+    student = login(client, "s1")
+    assert upload_pdf(client, student, t1.thesis_id).status_code == 201
     r = move(client, admin, t1.thesis_id, "IN_REVIEW")
     assert r.status_code == 409
     assert "3 reviewers (it has 1)" in r.json()["detail"]
@@ -139,6 +149,102 @@ def test_review_needs_full_committee(client, admin, world, db, extra_profs):
             == 200
         )
     assert move(client, admin, t1.thesis_id, "IN_REVIEW").status_code == 200
+
+
+def upload_pdf(client, headers, thesis_id, body=PDF, filename="thesis.pdf"):
+    return client.post(
+        f"/api/theses/{thesis_id}/manuscripts",
+        headers=headers,
+        files={"file": (filename, body, "application/pdf")},
+    )
+
+
+def test_manuscript_permissions_and_validation(client, admin, world, manuscript_dir):
+    thesis_id = world["t1"].thesis_id
+    path = f"/api/theses/{thesis_id}/manuscripts"
+    student = login(client, "s1")
+    other_student = login(client, "s2")
+    reviewer = login(client, "pB")
+    assert upload_pdf(client, student, thesis_id).status_code == 409
+    assert move(client, admin, thesis_id, "TOPIC_APPROVED").status_code == 200
+    assert upload_pdf(client, other_student, thesis_id).status_code == 404
+    assert upload_pdf(client, admin, thesis_id).status_code == 403
+    assert upload_pdf(client, student, thesis_id, body=b"not pdf").status_code == 422
+    large_pdf = PDF + b" " * (10 * 1024 * 1024)
+    assert upload_pdf(client, student, thesis_id, body=large_pdf).status_code == 413
+    assert list(manuscript_dir.iterdir()) == []
+    response = upload_pdf(client, student, thesis_id, filename="folder/tesis final.pdf")
+    assert response.status_code == 201, response.text
+    version = response.json()
+    assert version["filename"] == "tesis final.pdf"
+    assert version["version_number"] == 1
+    assert version["submitted_at"] is None
+    assert "storage_key" not in version
+    download = f"{path}/{version['version_id']}/download"
+    assert client.get(path, headers=reviewer).json() == []
+    assert client.get(download, headers=reviewer).status_code == 404
+    assert client.get(download, headers=other_student).status_code == 404
+    assert client.get(download).status_code == 401
+    tutor = login(client, "pA")
+    result = client.get(download, headers=tutor)
+    assert result.content == PDF
+    assert result.headers["content-disposition"].startswith("attachment;")
+    assert result.headers["cache-control"] == "no-store"
+
+
+def test_review_freezes_version_and_return_opens_new_upload(
+    client, admin, world, db, in_review, manuscript_dir
+):
+    world["t1"].status = ThesisStatus.THESIS_II
+    db.commit()
+    thesis_id = in_review
+    path = f"/api/theses/{thesis_id}/manuscripts"
+    student = login(client, "s1")
+    reviewer = login(client, "pB")
+    tutor = login(client, "pA")
+    check_path = f"/api/theses/{thesis_id}/similarity-checks"
+    assert "new PDF manuscript" in move(client, tutor, thesis_id, "IN_REVIEW").json()["detail"]
+    assert upload_pdf(client, student, thesis_id).json()["version_number"] == 1
+    review_version = upload_pdf(client, student, thesis_id, body=PDF + b"round 1").json()
+    check_input = {
+        "similarity_percentage": "4",
+        "tool": "Manual test",
+        "manuscript_version_id": review_version["version_id"],
+    }
+    assert client.post(check_path, headers=admin, json=check_input).status_code == 201
+    assert move(client, tutor, thesis_id, "IN_REVIEW").status_code == 200
+    assert upload_pdf(client, student, thesis_id).status_code == 409
+    with_reviewer = client.get(path, headers=reviewer).json()
+    assert [v["version_number"] for v in with_reviewer] == [2]
+    assert with_reviewer[0]["submitted_at"] is not None
+    assert move(client, admin, thesis_id, "THESIS_II", "Please make corrections").status_code == 200
+    assert move(client, tutor, thesis_id, "IN_REVIEW").status_code == 409
+    assert (
+        upload_pdf(client, student, thesis_id, body=PDF + b"round 2").json()["version_number"] == 3
+    )
+    assert client.post(check_path, headers=admin, json=check_input).status_code == 409
+    assert move(client, tutor, thesis_id, "IN_REVIEW").status_code == 200
+
+    versions = client.get(path, headers=student).json()
+    assert [v["version_number"] for v in versions] == [3, 2, 1]
+    assert [v["version_number"] for v in client.get(path, headers=reviewer).json()] == [3, 2]
+    old_download = client.get(f"{path}/{review_version['version_id']}/download", headers=reviewer)
+    assert old_download.content == PDF + b"round 1"
+    assert (
+        "similarity check has been recorded for manuscript version 3"
+        in move(client, admin, thesis_id, "READY_FOR_DEFENSE").json()["detail"]
+    )
+    history = client.get(check_path, headers=admin).json()
+    assert history["latest_check_id"] is None
+    assert history["checks"][0]["manuscript_version_number"] == 2
+
+    check_input["manuscript_version_id"] = versions[0]["version_id"]
+    check = client.post(check_path, headers=admin, json=check_input)
+    assert check.status_code == 201, check.text
+    assert check.json()["manuscript_version_number"] == 3
+    workflow = client.get(f"/api/theses/{thesis_id}/workflow", headers=admin).json()
+    defense = next(o for o in workflow["options"] if o["to_status"] == "READY_FOR_DEFENSE")
+    assert all("similarity" not in blocker for blocker in defense["blockers"])
 
 
 def test_workflow_shows_what_is_missing(client, world):

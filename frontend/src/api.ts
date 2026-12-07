@@ -177,6 +177,7 @@ export interface Observation {
 
 export interface SimilarityCheck {
   check_id: number;
+  manuscript_version_number: number | null;
   similarity_percentage: string;
   checked_at: string;
   tool: string;
@@ -185,6 +186,23 @@ export interface SimilarityCheck {
   report_url: string | null;
   notes: string | null;
   recorded_by_name: string | null;
+}
+
+export interface SimilarityHistory {
+  threshold: string;
+  checks: SimilarityCheck[];
+  latest_check_id: number | null;
+  manuscript_version_id: number | null;
+  manuscript_version_number: number | null;
+}
+
+export interface ManuscriptVersion {
+  version_id: number;
+  version_number: number;
+  filename: string;
+  size_bytes: number;
+  created_at: string;
+  submitted_at: string | null;
 }
 
 export interface RequirementType {
@@ -293,14 +311,13 @@ export function setUnauthorizedHandler(handler: () => void) {
   onUnauthorized = handler;
 }
 
-async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
+async function fetchResponse(path: string, init: RequestInit = {}): Promise<Response> {
   const headers = new Headers(init.headers);
   const token = tokenStore.get();
   if (token) headers.set("Authorization", `Bearer ${token}`);
 
   const response = await fetch(path, { ...init, headers });
   if (response.status === 401 && token) onUnauthorized();
-  if (response.status === 204) return undefined as T;
   if (!response.ok) {
     let message = response.statusText;
     try {
@@ -312,6 +329,12 @@ async function request<T>(path: string, init: RequestInit = {}): Promise<T> {
     }
     throw new ApiError(response.status, message);
   }
+  return response;
+}
+
+async function request<T>(path: string, init?: RequestInit): Promise<T> {
+  const response = await fetchResponse(path, init);
+  if (response.status === 204) return undefined as T;
   return response.json() as Promise<T>;
 }
 
@@ -357,6 +380,14 @@ export const api = {
     request<ThesisDetail>(`/api/theses/${id}/tutors/${slot}`, json("PUT", { professor_id })),
   removeTutor: (id: number, slot: "tutor" | "co-tutor") =>
     request<ThesisDetail>(`/api/theses/${id}/tutors/${slot}`, { method: "DELETE" }),
+  manuscripts: (id: number) => request<ManuscriptVersion[]>(`/api/theses/${id}/manuscripts`),
+  uploadManuscript: (id: number, file: File) => {
+    const body = new FormData();
+    body.set("file", file);
+    return request<ManuscriptVersion>(`/api/theses/${id}/manuscripts`, { method: "POST", body });
+  },
+  downloadManuscript: async (id: number, versionId: number) =>
+    (await fetchResponse(`/api/theses/${id}/manuscripts/${versionId}/download`)).blob(),
 
   // Workflow and review (Sprint 3)
   workflow: (id: number) => request<{ status: ThesisStatus; options: WorkflowOption[] }>(`/api/theses/${id}/workflow`),
@@ -380,10 +411,17 @@ export const api = {
 
   // Similarity, requirements and settings (Sprint 4)
   similarity: (id: number) =>
-    request<{ threshold: string; checks: SimilarityCheck[] }>(`/api/theses/${id}/similarity-checks`),
+    request<SimilarityHistory>(`/api/theses/${id}/similarity-checks`),
   addSimilarity: (
     id: number,
-    data: { similarity_percentage: string; tool: string; checked_at?: string; report_url?: string; notes?: string },
+    data: {
+      manuscript_version_id: number | null;
+      similarity_percentage: string;
+      tool: string;
+      checked_at?: string;
+      report_url?: string;
+      notes?: string;
+    },
   ) => request<SimilarityCheck>(`/api/theses/${id}/similarity-checks`, json("POST", data)),
   thesisRequirements: (id: number) => request<StudentRequirements>(`/api/theses/${id}/requirements`),
   studentRequirements: (studentId: number) =>
